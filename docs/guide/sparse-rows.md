@@ -136,7 +136,7 @@ Row 99,999 under one sort order is a different row under another sort order. The
 A placeholder ID holds only the index of its row. After you start again with a new `data` array, the same placeholder ID is a different row on the server. State that holds a placeholder ID then points at that different row.
 
 - The table stores a placeholder ID in one state only: the focused cell of `cellSelectionFeature`, while that cell is in a placeholder row. See [Cell Selection](#cell-selection). Call `table.resetCellSelection()` when you start again, or the focus stays at the same index.
-- Row selection, row pinning, and expanding keep no state for a placeholder row, so they hold no placeholder ID.
+- Row selection, row pinning, and expanding keep no state for a placeholder row, so they hold no placeholder ID. This is also true in the `'exclude'` row selection mode: `rowSelection` then holds the IDs of deselected rows, and a placeholder row cannot be deselected.
 - Do not put a placeholder ID into your own state, for example the ID of the row that a context menu is open for. If you must, reset that state when you start again.
 
 ## Pagination
@@ -171,6 +171,7 @@ With `manualRowSelection: true`, `toggleAllRowsSelected(true)` selects all rows 
 In `'exclude'` mode, a placeholder row is a row on the server that "select all" selected:
 
 - `row.getIsSelected()` returns `true` for a placeholder row, and `table.getSelectedRowCount()` counts the row. The row is selected when it is loaded. In `'include'` mode, `row.getIsSelected()` returns `false` for a placeholder row.
+- `table.getSelectedRowCount()` is `rowCount` minus the deselected rows, so it needs the exact total of the server. If you pad `rowCount`, the count includes the padded rows. See [`rowCount` Is Also the Total](#rowcount-is-also-the-total).
 - `getSelectedRowModel()`, `getFilteredSelectedRowModel()`, and `getGroupedSelectedRowModel()` contain loaded rows only.
 - `table.getSelectedRowIds()` returns the IDs of the loaded rows that are selected. It does not return the temporary IDs of placeholder rows.
 - You cannot deselect one placeholder row. `toggleAllPageRowsSelected(false)` and a Shift range deselect the loaded rows only, so a placeholder row of the page is selected when it is loaded. Deselect a page after its rows are loaded.

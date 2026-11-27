@@ -857,6 +857,60 @@ describe('exclude row selection mode with placeholder rows', () => {
     expect(table.getRowModel().rows[5]!.getIsSelected()).toBe(true)
     expect(table.getSelectedRowCount()).toBe(6)
   })
+
+  it('should keep the focused cell of a placeholder row out of the row selection', () => {
+    const focusFeatures = testFeatures({
+      cellSelectionFeature,
+      rowSelectionFeature,
+      sparseRowsFeature,
+    })
+    const table = constructTable<typeof focusFeatures, Person>({
+      features: focusFeatures,
+      columns: [{ accessorKey: 'name', id: 'name' }],
+      data: makeSparseData([2, 4]),
+      rowCount: 10,
+      getRowId: (person) => person.id,
+      manualRowSelection: true,
+    })
+
+    table.toggleAllRowsSelected(true)
+    table.setFocusedCell('person-4', 'name')
+    table.moveCellSelection('down')
+
+    const placeholderCell = table.getFocusedCell()!
+
+    expect(placeholderCell.row.id).toBe('__placeholder_5')
+    expect(placeholderCell.row.getIsSelected()).toBe(true)
+    expect(placeholderCell.getIsSelected()).toBe(false)
+
+    placeholderCell.row.getToggleSelectedHandler()({
+      target: { checked: false },
+    })
+    placeholderCell.row.toggleSelected(false)
+
+    expect(table.atoms.rowSelectionMode.get()).toBe('exclude')
+    expect(table.atoms.rowSelection.get()).toEqual({})
+    expect(table._lastSelectedRowId).toBeNull()
+    expect(table.getSelectedRowIds()).toEqual([
+      'person-2',
+      'person-3',
+      'person-4',
+    ])
+    expect(table.getSelectedRowCount()).toBe(10)
+
+    table.setOptions((old) => ({ ...old, data: makeSparseData([2, 6]) }))
+
+    const loadedCell = table.getFocusedCell()!
+
+    expect(loadedCell.row.id).toBe('person-5')
+    expect(loadedCell.row.getIsSelected()).toBe(true)
+    expect(loadedCell.getIsSelected()).toBe(true)
+
+    loadedCell.row.toggleSelected(false)
+
+    expect(table.atoms.rowSelection.get()).toEqual({ 'person-5': true })
+    expect(table.getSelectedRowCount()).toBe(9)
+  })
 })
 
 describe('row pinning with placeholder rows', () => {
