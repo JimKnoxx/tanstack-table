@@ -610,6 +610,219 @@ describe('row selection with placeholder rows', () => {
   })
 })
 
+describe('exclude row selection mode with placeholder rows', () => {
+  function makeExcludeTable(
+    options?: Partial<TableOptions<typeof features, Person>>,
+  ) {
+    const table = makeTable({ manualRowSelection: true, ...options })
+    table.toggleAllRowsSelected(true)
+    return table
+  }
+
+  it('should read a placeholder row as selected in exclude mode only', () => {
+    const table = makeTable({ manualRowSelection: true })
+    expect(table.getRowModel().rows[0]!.getIsPlaceholder()).toBe(true)
+    expect(table.getRowModel().rows[0]!.getIsSelected()).toBe(false)
+
+    table.toggleAllRowsSelected(true)
+
+    expect(table.atoms.rowSelectionMode.get()).toBe('exclude')
+    expect(table.atoms.rowSelection.get()).toEqual({})
+    expect(table.getRowModel().rows[0]!.getIsSelected()).toBe(true)
+    expect(table.getRowModel().rows[0]!.getCanSelect()).toBe(false)
+    expect(table.getSelectedRowCount()).toBe(10)
+
+    table.getRowModel().rows[3]!.toggleSelected(false)
+
+    expect(table.getRowModel().rows[0]!.getIsSelected()).toBe(true)
+    expect(table.getSelectedRowCount()).toBe(9)
+
+    table.toggleAllRowsSelected(false)
+
+    expect(table.atoms.rowSelectionMode.get()).toBe('include')
+    expect(table.getRowModel().rows[0]!.getIsSelected()).toBe(false)
+    expect(table.getSelectedRowCount()).toBe(0)
+  })
+
+  it('should read a placeholder row as selected when it is loaded', () => {
+    const table = makeExcludeTable()
+    expect(table.getRowModel().rows[6]!.getIsSelected()).toBe(true)
+
+    setData(table, makeSparseData([2, 6]))
+
+    expect(table.getRowModel().rows[6]!.getIsPlaceholder()).toBe(false)
+    expect(table.getRowModel().rows[6]!.getIsSelected()).toBe(true)
+    expect(table.getSelectedRowCount()).toBe(10)
+  })
+
+  it('should read a deselected row as selected while it is not loaded', () => {
+    const table = makeExcludeTable()
+
+    table.getRowModel().rows[3]!.toggleSelected(false)
+    expect(table.getRowModel().rows[3]!.getIsSelected()).toBe(false)
+
+    setData(table, makeSparseData([7, 8]))
+
+    expect(table.atoms.rowSelection.get()).toEqual({ 'person-3': true })
+    expect(table.getRowModel().rows[3]!.getIsPlaceholder()).toBe(true)
+    expect(table.getRowModel().rows[3]!.getIsSelected()).toBe(true)
+    expect(table.getSelectedRowCount()).toBe(9)
+
+    setData(table, makeSparseData([2, 4]))
+
+    expect(table.getRowModel().rows[3]!.getIsSelected()).toBe(false)
+    expect(table.getSelectedRowCount()).toBe(9)
+  })
+
+  it('should leave placeholder rows out of the selected row models', () => {
+    const table = makeExcludeTable()
+    table.getRowModel().rows[3]!.toggleSelected(false)
+
+    const rowModels = [
+      table.getSelectedRowModel(),
+      table.getFilteredSelectedRowModel(),
+      table.getGroupedSelectedRowModel(),
+    ]
+
+    for (const rowModel of rowModels) {
+      expect(rowModel.rows.map((row) => row.id)).toEqual([
+        'person-2',
+        'person-4',
+      ])
+      expect(rowModel.flatRows.map((row) => row.id)).toEqual([
+        'person-2',
+        'person-4',
+      ])
+      expect(Object.keys(rowModel.rowsById)).toEqual(['person-2', 'person-4'])
+    }
+  })
+
+  it('should return empty selected row models when no row is loaded', () => {
+    const table = makeExcludeTable({ data: [] })
+
+    expect(table.getIsSomeRowsSelected()).toBe(true)
+    expect(table.getSelectedRowModel().rows).toEqual([])
+    expect(table.getSelectedRowModel().flatRows).toEqual([])
+    expect(table.getFilteredSelectedRowModel().rows).toEqual([])
+    expect(table.getGroupedSelectedRowModel().rows).toEqual([])
+  })
+
+  it('should leave the ids of placeholder rows out of the selected row ids', () => {
+    const table = makeExcludeTable()
+    table.getRowModel().rows[3]!.toggleSelected(false)
+
+    expect(table.getSelectedRowIds()).toEqual(['person-2', 'person-4'])
+
+    setData(table, makeSparseData([2, 6]))
+
+    expect(table.getSelectedRowIds()).toEqual([
+      'person-2',
+      'person-4',
+      'person-5',
+      'person-6',
+    ])
+
+    setData(table, [])
+
+    expect(table.getSelectedRowIds()).toEqual([])
+    expect(table.getSelectedRowCount()).toBe(9)
+  })
+
+  it('should go back to include mode when the last loaded row is deselected and all other ids are deselected', () => {
+    const table = makeExcludeTable({
+      data: makeSparseData([0, 2]),
+      rowCount: 3,
+    })
+    table.getRowModel().rows[0]!.toggleSelected(false)
+    table.getRowModel().rows[2]!.toggleSelected(false)
+
+    setData(table, makeSparseData([1, 1]))
+    expect(table.getRowModel().rows[0]!.getIsPlaceholder()).toBe(true)
+    expect(table.getRowModel().rows[2]!.getIsPlaceholder()).toBe(true)
+
+    table.getRowModel().rows[1]!.toggleSelected(false)
+
+    expect(table.atoms.rowSelectionMode.get()).toBe('include')
+    expect(table.atoms.rowSelection.get()).toEqual({})
+    expect(table.getSelectedRowCount()).toBe(0)
+    expect(table.getIsSomeRowsSelected()).toBe(false)
+    expect(table.getRowModel().rows[0]!.getIsSelected()).toBe(false)
+  })
+
+  it('should stay in exclude mode while a row that is not loaded is selected', () => {
+    const table = makeExcludeTable({
+      data: makeSparseData([1, 1]),
+      rowCount: 3,
+    })
+
+    table.getRowModel().rows[1]!.toggleSelected(false)
+
+    expect(table.atoms.rowSelectionMode.get()).toBe('exclude')
+    expect(table.atoms.rowSelection.get()).toEqual({ 'person-1': true })
+    expect(table.getSelectedRowCount()).toBe(2)
+    expect(table.getRowModel().rows[0]!.getIsSelected()).toBe(true)
+  })
+
+  it('should not deselect placeholder rows with deselect all on the page', () => {
+    const table = makeExcludeTable()
+    expect(table.getIsAllPageRowsSelected()).toBe(true)
+
+    table.toggleAllPageRowsSelected(false)
+
+    expect(table.atoms.rowSelectionMode.get()).toBe('exclude')
+    expect(table.atoms.rowSelection.get()).toEqual({
+      'person-2': true,
+      'person-3': true,
+      'person-4': true,
+    })
+    expect(table.getIsAllPageRowsSelected()).toBe(false)
+    expect(table.getRowModel().rows[6]!.getIsSelected()).toBe(true)
+    expect(table.getSelectedRowCount()).toBe(7)
+
+    setData(table, makeSparseData([2, 6]))
+
+    expect(table.getRowModel().rows[3]!.getIsSelected()).toBe(false)
+    expect(table.getRowModel().rows[6]!.getIsPlaceholder()).toBe(false)
+    expect(table.getRowModel().rows[6]!.getIsSelected()).toBe(true)
+    expect(table.getSelectedRowCount()).toBe(7)
+  })
+
+  it('should not report all page rows selected when no row of the page is loaded', () => {
+    const table = makeExcludeTable({ data: [] })
+
+    expect(table.getIsAllRowsSelected()).toBe(true)
+    expect(table.getIsAllPageRowsSelected()).toBe(false)
+
+    table.toggleAllPageRowsSelected(false)
+
+    expect(table.atoms.rowSelectionMode.get()).toBe('exclude')
+    expect(table.atoms.rowSelection.get()).toEqual({})
+  })
+
+  it('should skip placeholder rows when a range is deselected', () => {
+    const table = makeExcludeTable({ data: makeSparseData([2, 3], [6, 7]) })
+
+    table.getRowModel().rows[2]!.getToggleSelectedHandler()({
+      target: { checked: false },
+    })
+    table.getRowModel().rows[7]!.getToggleSelectedHandler()({
+      target: { checked: false },
+      shiftKey: true,
+    })
+
+    expect(table.atoms.rowSelectionMode.get()).toBe('exclude')
+    expect(table.atoms.rowSelection.get()).toEqual({
+      'person-2': true,
+      'person-3': true,
+      'person-6': true,
+      'person-7': true,
+    })
+    expect(table.getRowModel().rows[4]!.getIsSelected()).toBe(true)
+    expect(table.getRowModel().rows[5]!.getIsSelected()).toBe(true)
+    expect(table.getSelectedRowCount()).toBe(6)
+  })
+})
+
 describe('row pinning with placeholder rows', () => {
   it('should not let a placeholder row be pinned or pass it to the predicate', () => {
     const enableRowPinning = vi.fn(

@@ -145,9 +145,23 @@ Row state is stored by row ID, and a placeholder row only has a temporary ID. Th
 
 - `getCanSelect()`, `getCanMultiSelect()`, `getCanPin()`, and `getCanExpand()` return `false`, and `getIsExpanded()` returns `false`. Option callbacks such as `enableRowSelection` and `getRowCanExpand` are not called with a placeholder row.
 - `toggleSelected()`, `pin()`, and `toggleExpanded()` do nothing.
-- `toggleAllRowsSelected()` selects the loaded rows only, and `getIsAllRowsSelected()` is about the loaded rows.
+- Without `manualRowSelection`, `toggleAllRowsSelected()` selects the loaded rows only, and `getIsAllRowsSelected()` is about the loaded rows.
 
-The state of a loaded row stays when you remove the row from `data`. The row is selected, pinned, or expanded again when it is loaded again. `getSelectedRowModel()`, `getTopRows()`, and `getBottomRows()` contain loaded rows only. `getIsAllRowsSelected()` returns `false` while no row is loaded.
+The state of a loaded row stays when you remove the row from `data`. The row is selected, pinned, or expanded again when it is loaded again. `getSelectedRowModel()`, `getTopRows()`, and `getBottomRows()` contain loaded rows only. Without `manualRowSelection`, `getIsAllRowsSelected()` returns `false` while no row is loaded.
+
+### Select All Rows on the Server
+
+With `manualRowSelection: true`, `toggleAllRowsSelected(true)` selects all rows on the server, not only the loaded rows. The table goes to the `'exclude'` row selection mode, and `rowSelection` then holds the IDs of the deselected rows. See [Select All Rows of a Remote Table](../framework/react/guide/row-selection#select-all-rows-of-a-remote-table). In this mode, `getIsAllRowsSelected()` returns `true` while `rowSelection` is empty, also when no row is loaded.
+
+In `'exclude'` mode, a placeholder row is a row on the server that "select all" selected:
+
+- `row.getIsSelected()` returns `true` for a placeholder row, and `table.getSelectedRowCount()` counts the row. The row is selected when it is loaded. In `'include'` mode, `row.getIsSelected()` returns `false` for a placeholder row.
+- `getSelectedRowModel()`, `getFilteredSelectedRowModel()`, and `getGroupedSelectedRowModel()` contain loaded rows only.
+- `table.getSelectedRowIds()` returns the IDs of the loaded rows that are selected. It does not return the temporary IDs of placeholder rows.
+- You cannot deselect one placeholder row. `toggleAllPageRowsSelected(false)` and a Shift range deselect the loaded rows only, so a placeholder row of the page is selected when it is loaded. Deselect a page after its rows are loaded.
+- `getIsAllPageRowsSelected()` is about the loaded rows of the page. It returns `false` while no row of the page is loaded.
+- If you deselect a loaded row and then remove it from `data`, its placeholder row shows as selected. The row ID stays in `rowSelection`, so `table.getSelectedRowCount()` does not count the row, and the row is deselected again when it is loaded again.
+- Placeholder rows do not keep the table in `'exclude'` mode. When `rowCount` is set, the deselected rows cover every row, and no loaded row is selected, the table goes back to `'include'` mode with an empty `rowSelection`.
 
 ## Cell Selection
 

@@ -460,7 +460,8 @@ export function table_getGroupedSelectedRowModel<
  * Returns the ids of all selected rows.
  *
  * In `'exclude'` mode, only the ids of loaded selected rows are returned,
- * because the table does not know the ids of rows that are not loaded.
+ * because the table does not know the ids of rows that are not loaded. The
+ * temporary ids of placeholder rows are not returned.
  *
  * @example
  * ```ts
@@ -476,7 +477,7 @@ export function table_getSelectedRowIds<
   if (isRowSelectionExcluded(table)) {
     const selectedRowIds: Array<string> = []
     table.getCoreRowModel().flatRows.forEach((row) => {
-      if (!isRowSelected(row, rowSelection)) {
+      if (!getIsPlaceholderRow(row) && !isRowSelected(row, rowSelection)) {
         selectedRowIds.push(row.id)
       }
     })
@@ -1107,7 +1108,8 @@ function countExcludedRows<
  *
  * The count of deselected rows can be too high: an id can be a sub-row of a
  * page that is not loaded, or `rowCount` can be the count of a new filter. So
- * the state only goes back when no loaded row is selected.
+ * the state only goes back when no loaded row is selected. A placeholder row
+ * is not a loaded row, so it does not keep the state in `'exclude'` mode.
  */
 function updateRowSelection<
   TFeatures extends TableFeatures,
@@ -1138,7 +1140,11 @@ function updateRowSelection<
 
   if (
     countExcludedRows(table, next) >= rowCount &&
-    table.getCoreRowModel().flatRows.every((row) => isRowSelected(row, next))
+    table
+      .getCoreRowModel()
+      .flatRows.every(
+        (row) => getIsPlaceholderRow(row) || isRowSelected(row, next),
+      )
   ) {
     setRowSelectionAndMode(table, makeObjectMap<true>(), 'include')
   } else {
@@ -1292,7 +1298,8 @@ function selectRowsRecursively<
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!
-    const isSelected = isRowSelected(row, rowSelection) !== exclude
+    const isSelected =
+      !getIsPlaceholderRow(row) && isRowSelected(row, rowSelection) !== exclude
 
     if (isSelected) {
       selectedFlatRows.push(row)
@@ -1331,6 +1338,7 @@ function selectRowsRecursively<
  * The result is derived from the supplied row model, so selected ids absent from
  * that model are not materialized as rows. In `'exclude'` mode, the result
  * contains the rows of the supplied row model whose ids are not in the state.
+ * Placeholder rows are never part of the result.
  *
  * @example
  * ```ts
