@@ -90,7 +90,8 @@ A placeholder row has no data:
 - `row.original` is `undefined`. Its type is still `TData`, so check `row.getIsPlaceholder()` before you read it.
 - `row.getValue()` and `cell.getValue()` return `undefined`. The table does not call the column accessors.
 - Do not render the `cell` templates of your columns for a placeholder row if they read `row.original`.
-- `row.id` is temporary. It starts with `__placeholder_` and changes to the `getRowId` result when the row is loaded. Do not store it.
+- `row.id` is temporary. It starts with `__placeholder_`, holds only the index of the row, and changes to the `getRowId` result when the row is loaded. Do not store it.
+- The `__placeholder_` prefix is reserved. `getRowId` must not return an ID that starts with it, or the table can mistake the loaded row for a placeholder row. In development, the table logs a warning for such an ID.
 
 ## Load the Missing Ranges
 
@@ -125,10 +126,18 @@ A block stays missing until its rows are in `data`, so the same range can be ret
 
 Row 99,999 under one sort order is a different row under another sort order. The loaded rows are only correct for the sorting and filters that they were loaded with.
 
-- Sort, filter, and group on the server. Set `manualSorting`, `manualFiltering`, and `manualGrouping`, or do not register the client-side row models. A client-side row model only sees the loaded rows, so its result is wrong. The table logs a warning in development when one is active. `manualPagination` is different: client-side pagination keeps the index space, see [Pagination](#pagination).
+- Sort, filter, and group on the server. Set `manualSorting`, `manualFiltering`, and `manualGrouping`, or do not register the client-side row models. A client-side row model only sees the loaded rows, so its result is wrong. The table logs a warning in development when one is active and a row is not loaded. `manualPagination` is different: client-side pagination keeps the index space, see [Pagination](#pagination).
 - When sorting or a filter changes, start again with an empty `data` array and the new `rowCount`. If you load blocks with TanStack Query, put the sorting and filter state into the query key.
 - With this feature, a new `data` array does not run the `autoResetPageIndex`, `autoResetExpanded`, and other `autoReset*` behaviors, because a new array usually means that more rows are loaded. Reset the page index or the scroll position yourself when sorting or a filter changes.
 - Do not let the table read column behavior from row values, because placeholder rows have no values. Set `sortDescFirst` on the table or on your columns; without it, the first sort direction of a column comes from the values of the first rows. If you use `column.getCanGlobalFilter()`, set `enableGlobalFilter: true` on the columns that the server can search; without it, the table reads the loaded rows until it finds a value, and the result is `false` while no row is loaded.
+
+### Reset State When You Start Again
+
+A placeholder ID holds only the index of its row. After you start again with a new `data` array, the same placeholder ID is a different row on the server. State that holds a placeholder ID then points at that different row.
+
+- The table stores a placeholder ID in one state only: the focused cell of `cellSelectionFeature`, while that cell is in a placeholder row. See [Cell Selection](#cell-selection). Call `table.resetCellSelection()` when you start again, or the focus stays at the same index.
+- Row selection, row pinning, and expanding keep no state for a placeholder row, so they hold no placeholder ID.
+- Do not put a placeholder ID into your own state, for example the ID of the row that a context menu is open for. If you must, reset that state when you start again.
 
 ## Pagination
 
@@ -138,6 +147,12 @@ Row 99,999 under one sort order is a different row under another sort order. The
 - **Pages cut on the client.** Register `paginatedRowModel` and leave `manualPagination` off. The paginated row model cuts each page out of the sparse row model, so page 2,000 shows placeholder rows until you load its range. `row.index` is still the server index, but `table.getRowModel().rows[0]` is the first row of the page.
 
 This changes what normal server-side pagination means. Without this feature, `data` is the current page. With it, `data` is always indexed from row 0, so a `data` array that holds one page means that rows `0` to `pageSize - 1` are loaded and all other rows are placeholder rows. Put each page at its index, as shown in [Put Loaded Rows at Their Index](#put-loaded-rows-at-their-index).
+
+### `rowCount` Is Also the Total
+
+`rowCount` has two jobs. It is the length of the sparse row model, and it is the total that other features read: `table.getRowCount()` and `table.getPageCount()` of `rowPaginationFeature`, and each feature or app code that calculates a count from the total, such as "all rows minus the deselected rows" for a "select all" on the server.
+
+Set `rowCount` to the exact total of the server. If the total is not known and you set `rowCount` to more than the rows that you know of, to get placeholder rows after the last loaded row, each of these features reads the padded number. Do not show their counts as a total then, and set the exact `rowCount` when you get it.
 
 ## Row Selection, Pinning, and Expanding
 
@@ -165,12 +180,29 @@ In `'exclude'` mode, a placeholder row is a row on the server that "select all" 
 
 ## Cell Selection
 
-`cellSelectionFeature` stores the two corners of each range by row ID, so a placeholder row cannot be a corner:
+`cellSelectionFeature` stores the two corners of each range by row ID, so a placeholder row cannot be a corner of a range. The focused cell is different. It can be in a placeholder row, so the user can move with the keyboard into rows that are not loaded.
 
 - `cell.getCanSelect()` returns `false` for the cells of a placeholder row, and their selection handlers do nothing. The `enableCellSelection` callback is not called with such a cell.
-- `selectCellRange()` and `setFocusedCell()` do nothing when a row ID belongs to a placeholder row.
-- `moveCellSelection()` and `extendCellSelection()` stop at a placeholder row. Load the next rows before the user gets to them.
+- `moveCellSelection()` moves the focus onto a placeholder row as it does onto a loaded row. `setFocusedCell()` also accepts the ID of a placeholder row, for example to jump to the last row.
+- While the focused cell is in a placeholder row, no cell is selected. `cell.getIsFocused()` returns `true` and `cell.getTabIndex()` returns `0` for that cell, and `cell.getIsSelected()` returns `false`.
+- When the row of the focused cell is loaded, the focus follows the row. `table.getFocusedCell()` returns the cell of the loaded row at the same index and in the same column. This cell is then selected, like the focused cell of any loaded row.
+- `extendCellSelection()` stops at the last loaded row, so a range does not grow onto a placeholder row. It does nothing while the focused cell is in a placeholder row. A range event on a loaded cell, which is a Shift click by default, then starts a new selection at that cell.
+- `selectCellRange()` ignores a range that starts or ends on a placeholder row, unless the range is one cell. `setCellSelection()` removes such a range from the new state.
 - `selectAllCells()` selects from the first loaded row to the last loaded row.
+
+The table does not load rows when the focus moves. Use the index of the focused row to load the rows around it:
+
+```ts
+table.moveCellSelection('down')
+
+const focusedRow = table.getFocusedCell()?.row
+
+if (focusedRow?.getIsPlaceholder()) {
+  loadVisibleRows(focusedRow.index, focusedRow.index)
+}
+```
+
+While the focused cell is in a placeholder row, the last range in the `cellSelection` state is that one cell, and it holds the placeholder ID of the row. This is the only state in which the table stores a placeholder ID. The table reads this ID as "the row at this index". The ID stays in the state after the row is loaded. The next change of the cell selection replaces it with the ID of the loaded row. Call `table.getFocusedCell()` to get the row that has the focus now. See also [Reset State When You Start Again](#reset-state-when-you-start-again).
 
 A range can span rows that are not loaded. Its corners are loaded rows, and the placeholder rows between them are not selected: `getSelectedCellIds()`, `getSelectedCellCount()`, and `getCellSelectionRowIds()` leave them out. `getSelectedCellRangesData()` keeps the position of each row, so the grid of a range has an empty entry for each placeholder row; skip these entries when you copy the data. The rows become part of the selection when they are loaded. A range whose corner row is removed from `data` stays in state and selects nothing until that row is loaded again.
 

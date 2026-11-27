@@ -69,6 +69,7 @@ export function table_createSparseRowModel<
   // used again each time `data` changes.
   const placeholderRows: Array<Row<TFeatures, TData>> = []
   let hasWarnedClientRowModels = false
+  let hasWarnedReservedId = false
   let lastWarnedDuplicateId: string | undefined
 
   return tableMemo({
@@ -84,6 +85,8 @@ export function table_createSparseRowModel<
       }
       const { getSubRows } = table.options
       let duplicateId: string | undefined
+      let reservedId: string | undefined
+      let hasPlaceholderRow = false
 
       placeholderRows.length = Math.min(placeholderRows.length, rowCount)
 
@@ -92,6 +95,7 @@ export function table_createSparseRowModel<
         let row: Row<TFeatures, TData>
 
         if (originalRow === undefined) {
+          hasPlaceholderRow = true
           row = placeholderRows[i] ??= constructRow(
             table,
             placeholderRowIdPrefix + i,
@@ -107,11 +111,12 @@ export function table_createSparseRowModel<
             i,
             0,
           )
-          if (
-            process.env.NODE_ENV === 'development' &&
-            rowModel.rowsById[row.id]
-          ) {
-            duplicateId ??= row.id
+          if (process.env.NODE_ENV === 'development') {
+            if (row.id.startsWith(placeholderRowIdPrefix)) {
+              reservedId ??= row.id
+            } else if (rowModel.rowsById[row.id]) {
+              duplicateId ??= row.id
+            }
           }
         }
 
@@ -129,6 +134,7 @@ export function table_createSparseRowModel<
           table.options
 
         if (
+          hasPlaceholderRow &&
           !hasWarnedClientRowModels &&
           ((features.filteredRowModel && !manualFiltering) ||
             (features.groupedRowModel && !manualGrouping) ||
@@ -137,6 +143,13 @@ export function table_createSparseRowModel<
           hasWarnedClientRowModels = true
           console.warn(
             'sparseRowsFeature: a client-side filtered, grouped, or sorted row model only sees the rows that are loaded, so its result is wrong. Filter, group, and sort on the server and set manualFiltering, manualGrouping, and manualSorting.',
+          )
+        }
+
+        if (reservedId !== undefined && !hasWarnedReservedId) {
+          hasWarnedReservedId = true
+          console.warn(
+            `sparseRowsFeature: getRowId returned '${reservedId}' for a loaded row. Row ids that start with '${placeholderRowIdPrefix}' are reserved for placeholder rows, so the table can mistake this row for a placeholder row. Return a different id.`,
           )
         }
 
@@ -205,6 +218,28 @@ export function table_getMissingRowRanges<
   }
 
   return ranges
+}
+
+/**
+ * Returns the row at the index that a placeholder row id holds. The id of a
+ * placeholder row still finds its row after the row is loaded and has the id
+ * from `getRowId`. Returns `undefined` for all other ids.
+ */
+export function table_getRowByPlaceholderId<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+>(
+  table: Table_Internal<TFeatures, TData>,
+  rowId: string,
+): Row<TFeatures, TData> | undefined {
+  if (!rowId.startsWith(placeholderRowIdPrefix)) return undefined
+
+  const indexText = rowId.slice(placeholderRowIdPrefix.length)
+  const index = Number(indexText)
+
+  return String(index) === indexText
+    ? table.getCoreRowModel().rows[index]
+    : undefined
 }
 
 /**
