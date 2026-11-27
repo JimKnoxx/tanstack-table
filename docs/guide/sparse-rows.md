@@ -160,8 +160,8 @@ In `'exclude'` mode, a placeholder row is a row on the server that "select all" 
 - `table.getSelectedRowIds()` returns the IDs of the loaded rows that are selected. It does not return the temporary IDs of placeholder rows.
 - You cannot deselect one placeholder row. `toggleAllPageRowsSelected(false)` and a Shift range deselect the loaded rows only, so a placeholder row of the page is selected when it is loaded. Deselect a page after its rows are loaded.
 - `getIsAllPageRowsSelected()` is about the loaded rows of the page. It returns `false` while no row of the page is loaded.
-- If you deselect a loaded row and then remove it from `data`, its placeholder row shows as selected. The row ID stays in `rowSelection`, so `table.getSelectedRowCount()` does not count the row, and the row is deselected again when it is loaded again.
-- Placeholder rows do not keep the table in `'exclude'` mode. When `rowCount` is set, the deselected rows cover every row, and no loaded row is selected, the table goes back to `'include'` mode with an empty `rowSelection`.
+- If you deselect a loaded row and then remove it from `data`, its placeholder row shows as selected. The row ID stays in `rowSelection`, so the row is deselected again when it is loaded again. When `rowCount` is set, `table.getSelectedRowCount()` does not count the row. Without `rowCount`, it counts the row until the row is loaded again.
+- Placeholder rows do not keep the table in `'exclude'` mode. When `rowCount` is set, the deselected rows cover every row, and no loaded row is selected, the table goes back to `'include'` mode with an empty `rowSelection`. The table counts the ID of a sub-row as one row when its parent row is not loaded. With tree data, the table can then go back to `'include'` mode while a row that is not loaded is selected. To prevent this, keep a row in `data` while one of its sub-rows is deselected.
 
 ## Cell Selection
 

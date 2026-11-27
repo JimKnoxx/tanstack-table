@@ -674,6 +674,28 @@ describe('exclude row selection mode with placeholder rows', () => {
     expect(table.getSelectedRowCount()).toBe(9)
   })
 
+  it('should count a deselected row that is not loaded when rowCount is not set', () => {
+    const table = makeExcludeTable({
+      data: makeSparseData([0, 2]),
+      rowCount: undefined,
+    })
+
+    table.getRowModel().rows[1]!.toggleSelected(false)
+    expect(table.getSelectedRowCount()).toBe(2)
+
+    setData(table, makeSparseData([0, 0], [2, 2]))
+
+    expect(table.atoms.rowSelection.get()).toEqual({ 'person-1': true })
+    expect(table.getRowModel().rows[1]!.getIsPlaceholder()).toBe(true)
+    expect(table.getRowModel().rows[1]!.getIsSelected()).toBe(true)
+    expect(table.getSelectedRowCount()).toBe(3)
+
+    setData(table, makeSparseData([0, 2]))
+
+    expect(table.getRowModel().rows[1]!.getIsSelected()).toBe(false)
+    expect(table.getSelectedRowCount()).toBe(2)
+  })
+
   it('should leave placeholder rows out of the selected row models', () => {
     const table = makeExcludeTable()
     table.getRowModel().rows[3]!.toggleSelected(false)
