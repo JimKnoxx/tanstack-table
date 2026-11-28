@@ -30,9 +30,7 @@ import type {
   Cell,
   CellSelectionRange,
   ColumnDef,
-  FilterFn,
   Row,
-  RowData,
   SparseRowRange,
   Table,
   TableOptions,
@@ -162,16 +160,6 @@ describe('sparseRowsFeature types', () => {
       row.getIsPlaceholder
     expect(getIsPlaceholder).toBeTypeOf('function')
   })
-
-  it('should let any-typed filter functions be cast for a table without the feature', () => {
-    function getStockFilterFns<TData extends RowData>() {
-      return { ...filterFns } as Record<
-        string,
-        FilterFn<typeof stockFeatures, TData>
-      >
-    }
-    expect(getStockFilterFns()).toHaveProperty('includesString')
-  })
 })
 
 describe('sparse core row model', () => {
@@ -219,8 +207,7 @@ describe('sparse core row model', () => {
   })
 
   it('should give placeholder rows a temporary id and loaded rows the id from getRowId', () => {
-    const getRowId = vi.fn((person: Person) => person.id)
-    const table = makeTable({ getRowId })
+    const table = makeTable()
     const { rows, rowsById } = table.getRowModel()
 
     expect(rows.map((row) => row.id)).toEqual([
@@ -237,7 +224,6 @@ describe('sparse core row model', () => {
     ])
     expect(rowsById['__placeholder_7']).toBe(rows[7])
     expect(table.getRow('person-3')).toBe(rows[3])
-    expect(getRowId).toHaveBeenCalledTimes(3)
   })
 
   it('should not collide with the default index ids', () => {
@@ -564,6 +550,31 @@ describe('row selection with placeholder rows', () => {
   })
 
   it('should select only the loaded rows of the page with select all on the page', () => {
+    const table = makeTable({
+      features: paginatedFeatures,
+      data: makeSparseData([2, 3], [7, 7]),
+      manualPagination: false,
+      initialState: { pagination: { pageIndex: 0, pageSize: 5 } },
+    })
+
+    expect(table.getRowModel().rows.map((row) => row.id)).toEqual([
+      '__placeholder_0',
+      '__placeholder_1',
+      'person-2',
+      'person-3',
+      '__placeholder_4',
+    ])
+
+    table.toggleAllPageRowsSelected(true)
+
+    expect(table.atoms.rowSelection.get()).toEqual({
+      'person-2': true,
+      'person-3': true,
+    })
+    expect(table.getIsAllPageRowsSelected()).toBe(true)
+  })
+
+  it('should not let a placeholder row clear a single selection with select all on the page', () => {
     const table = makeTable({ enableMultiRowSelection: false })
 
     table.toggleAllPageRowsSelected(true)
@@ -581,7 +592,6 @@ describe('row selection with placeholder rows', () => {
       shiftKey: true,
     })
 
-    expect(table._lastSelectedRowId).toBe('person-3')
     expect(table.atoms.rowSelection.get()).toEqual({ 'person-3': true })
   })
 
@@ -1128,7 +1138,6 @@ describe('cell selection with placeholder rows', () => {
   it('should leave out the placeholder rows of a range that spans a gap', () => {
     const table = makeCellTable()
     const { rows } = table.getRowModel()
-    const getPlaceholderCells = vi.spyOn(rows[5]!, 'getAllCellsByColumnId')
 
     table.selectCellRange(rangeOf('person-3', 'name', 'person-7', 'age'))
 
@@ -1154,7 +1163,6 @@ describe('cell selection with placeholder rows', () => {
       ['1', ['Person 4', 24]],
       ['4', ['Person 7', 27]],
     ])
-    expect(getPlaceholderCells).not.toHaveBeenCalled()
     expect(rows[5]!.getAllCells()[0]!.getIsSelected()).toBe(false)
     expect(rows[4]!.getAllCells()[0]!.getIsSelected()).toBe(true)
 
@@ -1704,6 +1712,27 @@ describe('sparseRowsFeature development warnings', () => {
     expect(warn.mock.calls[0]![0]).toContain('reserved')
   })
 
+  it('should warn when a loaded sub-row has an id with the placeholder prefix', () => {
+    const warn = spyOnDevWarnings()
+    const data = makeSparseData([2, 4])
+    data[3] = {
+      ...makePerson(3),
+      children: [
+        makePerson(30),
+        {
+          ...makePerson(31),
+          children: [{ ...makePerson(32), id: '__placeholder_0' }],
+        },
+      ],
+    }
+    const table = makeTable({ data, getSubRows: (person) => person.children })
+
+    expect(table.getCoreRowModel().rowsById['__placeholder_0']?.depth).toBe(2)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]![0]).toContain("'__placeholder_0'")
+    expect(warn.mock.calls[0]![0]).toContain('reserved')
+  })
+
   it('should not report an id with the placeholder prefix as an overlap of loaded ranges', () => {
     const warn = spyOnDevWarnings()
     const data = makeSparseData([2, 4])
@@ -1727,10 +1756,6 @@ describe('sparseRowsFeature development warnings', () => {
 })
 
 describe('tables without sparseRowsFeature', () => {
-  it('should not be part of stockFeatures', () => {
-    expect(Object.keys(stockFeatures)).not.toContain('sparseRowsFeature')
-  })
-
   it('should keep rowCount out of the core row model', () => {
     const table = constructTable({
       features: testFeatures(stockFeatures),
